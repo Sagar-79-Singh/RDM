@@ -1,0 +1,86 @@
+name: Windows build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Build native Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-x64
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Test workspace
+        env:
+          NO_PROXY: 127.0.0.1,localhost
+        run: cargo test --workspace
+      - name: Build release executable
+        run: cargo build --release -p rdm --target x86_64-pc-windows-msvc
+      - name: Verify executable and package portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = 'target/x86_64-pc-windows-msvc/release/rdm.exe'
+          if (!(Test-Path $exe)) { throw 'rdm.exe was not produced' }
+          $null = Get-Item $exe
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          Copy-Item $exe package/rdm.exe
+          Copy-Item README.md package/README.md
+          Copy-Item SETUP.md package/SETUP.md
+          Copy-Item LICENSE package/LICENSE
+          Copy-Item -Recurse browser-extension package/browser-extension
+          if (Test-Path 'rdm-windows-x64.zip') { Remove-Item 'rdm-windows-x64.zip' }
+          Compress-Archive -Path package/* -DestinationPath rdm-windows-x64.zip -Force
+          if (Test-Path 'rdm-browser-extension.zip') { Remove-Item 'rdm-browser-extension.zip' }
+          Compress-Archive -Path browser-extension/* -DestinationPath rdm-browser-extension.zip -Force
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdm-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/rdm.exe
+          if-no-files-found: error
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdm-portable-windows-x64
+          path: rdm-windows-x64.zip
+          if-no-files-found: error
+      - name: Upload browser extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdm-browser-extension
+          path: rdm-browser-extension.zip
+          if-no-files-found: error
+      - name: Attach assets to tag release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          gh release view $tag --json tagName *> $null
+          $exists = $LASTEXITCODE -eq 0
+          $assets = @('target/x86_64-pc-windows-msvc/release/rdm.exe', 'rdm-windows-x64.zip', 'rdm-browser-extension.zip')
+          if ($exists) {
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets --title "RDM $tag" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
