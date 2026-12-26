@@ -27,9 +27,33 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Test workspace
+        id: tests
         env:
           NO_PROXY: 127.0.0.1,localhost
-        run: cargo test --workspace
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cargo test --workspace 2>&1 | Tee-Object -FilePath cargo-test.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $tail = Get-Content cargo-test.log -Tail 35
+            $escaped = ($tail -join "`n") -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
+            Write-Host "::error::Cargo test failed (exit $code): $escaped"
+            if ($env:GITHUB_STEP_SUMMARY) {
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '## Cargo test failure' -Encoding utf8
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```text' -Encoding utf8
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $tail -Encoding utf8
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```' -Encoding utf8
+            }
+          }
+          exit $code
+      - name: Upload failed test log
+        if: failure() && steps.tests.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdm-cargo-test-log
+          path: cargo-test.log
+          if-no-files-found: ignore
       - name: Build release executable
         run: cargo build --release -p rdm --target x86_64-pc-windows-msvc
       - name: Verify executable and package portable ZIP
