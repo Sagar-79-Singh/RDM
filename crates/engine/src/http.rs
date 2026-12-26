@@ -7,7 +7,7 @@ use reqwest::{
         HeaderMap, HeaderName, HeaderValue, IF_RANGE, LAST_MODIFIED, RANGE, USER_AGENT,
     },
 };
-use std::{collections::BTreeMap, time::Duration};
+use std::time::Duration;
 use url::Url;
 
 #[derive(Debug, Clone)]

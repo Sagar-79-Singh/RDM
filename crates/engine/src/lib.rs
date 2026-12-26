@@ -14,11 +14,11 @@ use limiter::Limiter;
 use md5::{Digest as Md5Digest, Md5};
 use parking_lot::{Mutex, RwLock};
 use reqwest::Client;
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -81,6 +81,7 @@ impl Engine {
             }
         }
         let client = http::client(settings.proxy.as_deref())?;
+        let global_connections = settings.global_connections;
         Ok(Self {
             shared: Arc::new(Shared {
                 dir,
@@ -90,9 +91,7 @@ impl Engine {
                 running: Mutex::new(HashMap::new()),
                 speeds: Mutex::new(HashMap::new()),
                 global_limit: Mutex::new(Limiter::default()),
-                global_connections: RwLock::new(Arc::new(Semaphore::new(
-                    settings.global_connections,
-                ))),
+                global_connections: RwLock::new(Arc::new(Semaphore::new(global_connections))),
                 file_limits: Mutex::new(HashMap::new()),
                 notify: Notify::new(),
                 started: AtomicBool::new(false),
@@ -357,17 +356,16 @@ impl Engine {
         if speed == Some(0) {
             bail!("speed limit must be positive");
         }
-        let mut restart = false;
-        {
+        let restart = {
             let mut records = self.shared.records.lock();
             if let Some(r) = records.iter_mut().find(|r| r.id == id) {
                 r.spec.connections = connections;
                 r.spec.speed_limit = speed;
-                restart = r.status == Status::Downloading;
+                r.status == Status::Downloading
             } else {
                 bail!("download not found");
             }
-        }
+        };
         if restart {
             self.restart(id);
         }
