@@ -482,43 +482,44 @@ impl Engine {
         if token.is_cancelled() {
             return Ok(());
         }
-        let mut records = self.shared.records.lock();
-        let r = records
-            .iter_mut()
-            .find(|r| r.id == id)
-            .context("download disappeared")?;
-        if !r.spec.filename.is_some()
-            && r.filename == filename_from_url(&record.spec.validate()?)
-            && let Some(name) = probe.filename
         {
-            let new = state::unique_path(&r.folder, &name);
-            if new != r.path && !r.part.exists() {
-                r.path = new;
-                r.part = state::part_path(&r.path);
-                r.filename = r
-                    .path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("download")
-                    .to_owned();
+            let mut records = self.shared.records.lock();
+            let r = records
+                .iter_mut()
+                .find(|r| r.id == id)
+                .context("download disappeared")?;
+            if !r.spec.filename.is_some()
+                && r.filename == filename_from_url(&record.spec.validate()?)
+                && let Some(name) = probe.filename.as_deref()
+            {
+                let new = state::unique_path(&r.folder, name);
+                if new != r.path && !r.part.exists() {
+                    r.path = new;
+                    r.part = state::part_path(&r.path);
+                    r.filename = r
+                        .path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("download")
+                        .to_owned();
+                }
             }
+            if (r.total.is_some() && probe.total.is_some() && r.total != probe.total)
+                || (r.etag.is_some() && probe.etag.is_some() && r.etag != probe.etag)
+                || (r.last_modified.is_some()
+                    && probe.last_modified.is_some()
+                    && r.last_modified != probe.last_modified)
+            {
+                r.downloaded = 0;
+                r.segments.clear();
+                let _ = fs::remove_file(&r.part);
+            }
+            r.total = probe.total;
+            r.range_supported = probe.ranges;
+            r.etag = probe.etag.clone();
+            r.last_modified = probe.last_modified.clone();
+            record = r.clone();
         }
-        if (r.total.is_some() && probe.total.is_some() && r.total != probe.total)
-            || (r.etag.is_some() && probe.etag.is_some() && r.etag != probe.etag)
-            || (r.last_modified.is_some()
-                && probe.last_modified.is_some()
-                && r.last_modified != probe.last_modified)
-        {
-            r.downloaded = 0;
-            r.segments.clear();
-            let _ = fs::remove_file(&r.part);
-        }
-        r.total = probe.total;
-        r.range_supported = probe.ranges;
-        r.etag = probe.etag.clone();
-        r.last_modified = probe.last_modified.clone();
-        record = r.clone();
-        drop(records);
         fs::create_dir_all(&record.folder)?;
         if record.downloaded > 0
             && (!record.part.exists()
