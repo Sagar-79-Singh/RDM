@@ -40,7 +40,7 @@ impl CommandStatus {
         *self != Self::Running
     }
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutputLine {
     pub stream: OutputStream,
     pub text: String,
