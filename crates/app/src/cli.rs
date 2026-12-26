@@ -201,19 +201,18 @@ pub async fn run(command: String, options: RunOptions) -> Result<i32> {
         loop {
             let value = get(&base, &token, &format!("/commands/{id}")).await?;
             if let Some(lines) = value.get("output").and_then(Value::as_array) {
-                for line in lines.iter().filter(|line| {
-                    line.get("sequence").and_then(Value::as_u64).unwrap_or(0) > printed
-                }) {
+                for line in lines {
+                    let sequence = line.get("sequence").and_then(Value::as_u64).unwrap_or(0);
+                    if sequence <= printed {
+                        continue;
+                    }
                     let text = line.get("text").and_then(Value::as_str).unwrap_or("");
                     if line.get("stream").and_then(Value::as_str) == Some("stderr") {
                         eprintln!("{text}");
                     } else {
                         println!("{text}");
                     }
-                    printed = line
-                        .get("sequence")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(printed);
+                    printed = sequence;
                 }
             }
             if let Some(status) = value.get("status").and_then(Value::as_str)
@@ -229,7 +228,10 @@ pub async fn run(command: String, options: RunOptions) -> Result<i32> {
     let mut printed = 0;
     loop {
         if let Some(record) = runner.get(&id) {
-            for line in record.output.iter().filter(|line| line.sequence > printed) {
+            for line in &record.output {
+                if line.sequence <= printed {
+                    continue;
+                }
                 if line.stream == OutputStream::Stderr {
                     eprintln!("{}", line.text);
                 } else {
