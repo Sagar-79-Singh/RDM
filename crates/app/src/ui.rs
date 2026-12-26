@@ -326,25 +326,28 @@ impl Rdm {
         if self.show.swap(false, Ordering::Relaxed) {
             platform::show(window);
         }
-        if let Some(rx) = &self.tray_rx {
-            while let Ok(event) = rx.try_recv() {
-                match event {
-                    TrayEvent::Open => platform::show(window),
-                    TrayEvent::Pause => {
-                        self.engine.pause_all();
-                        self.message("All downloads paused", false);
-                    }
-                    TrayEvent::Resume => {
-                        self.engine.resume_all();
-                        self.message("Downloads resumed", false);
-                    }
-                    TrayEvent::Quit => {
-                        platform::request_quit(&self.quit);
-                        cx.quit();
-                    }
+        let tray_events = self
+            .tray_rx
+            .as_ref()
+            .map(|rx| rx.try_iter().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for event in tray_events {
+            match event {
+                TrayEvent::Open => platform::show(window),
+                TrayEvent::Pause => {
+                    self.engine.pause_all();
+                    self.message("All downloads paused", false);
                 }
-                changed = true;
+                TrayEvent::Resume => {
+                    self.engine.resume_all();
+                    self.message("Downloads resumed", false);
+                }
+                TrayEvent::Quit => {
+                    platform::request_quit(&self.quit);
+                    cx.quit();
+                }
             }
+            changed = true;
         }
         if self.settings.clipboard_detection
             && window.is_window_active()
@@ -491,7 +494,7 @@ impl Rdm {
             return;
         }
         settings.download_folder = PathBuf::from(folder.trim());
-        let result = (|| -> Result<()> {
+        let result = (|| -> Result<Settings> {
             settings.connections = input::value(&self.connections, cx)
                 .trim()
                 .parse()
@@ -539,10 +542,10 @@ impl Rdm {
                 platform::startup(settings.start_with_windows)?;
             }
             self.engine.update_settings(settings.clone())?;
-            Ok(())
+            Ok(settings)
         })();
         match result {
-            Ok(()) => {
+            Ok(settings) => {
                 self.settings = settings;
                 self.settings_dirty = false;
                 self.accelerator = self.settings.winget_accelerator;
@@ -1056,13 +1059,13 @@ impl Rdm {
                 )
             }),
         );
-        div().flex().flex_col().gap_4().flex_1().min_h_0().child(div().flex().items_center().justify_between().child(label("TERMINAL",p)).child(button("clear-history","Clear history",false,p).on_click(cx.listener(|view,_,_,cx|{view.runner.clear_history();view.refresh(cx);})))).child(suggestions).child(panel(p).p_3().flex().flex_col().gap_2().child(div().flex().items_center().gap_2().child(icon(">_",p.accent)).child(field("command",self.command.clone(),p).flex_1().on_action(move |_:&input::Submit,w,cx|{let _=command.update(cx,|view,cx|view.run(w,cx));})).child(button("run-command","Run",true,p).on_click(cx.listener(|view,_,w,cx|view.run(w,cx))))).child(div().flex().gap_3().child(toggle("admin","Run as administrator",self.admin,p).on_click(cx.listener(|view,_,_,cx|{view.admin=!view.admin;cx.notify();}))).child(toggle("accelerate-winget","Accelerate Winget",self.accelerator,p).on_click(cx.listener(|view,_,_,cx|{view.accelerator=!view.accelerator;cx.notify();}))).child(toggle("accelerate-urls","Accelerate generic URLs",self.generic,p).on_click(cx.listener(|view,_,_,cx|{view.generic=!view.generic;cx.notify();})))).when(!input::value(&self.command,cx).is_empty() && !generic_urls(&input::value(&self.command,cx)).is_empty(),|s|s.child(text("A URL was detected. Enable Accelerate generic URLs to download it through RDM.",p)))).child(div().flex().flex_1().min_h_0().gap_3().child(panel(p).w(px(215.)).flex_shrink_0().p_2().overflow_y_scroll().child(history)).child(terminal)).into_any_element()
+        div().flex().flex_col().gap_4().flex_1().min_h_0().child(div().flex().items_center().justify_between().child(label("TERMINAL",p)).child(button("clear-history","Clear history",false,p).on_click(cx.listener(|view,_,_,cx|{view.runner.clear_history();view.refresh(cx);})))).child(suggestions).child(panel(p).p_3().flex().flex_col().gap_2().child(div().flex().items_center().gap_2().child(icon(">_",p.accent)).child(field("command",self.command.clone(),p).flex_1().on_action(move |_:&input::Submit,w,cx|{let _=command.update(cx,|view,cx|view.run(w,cx));})).child(button("run-command","Run",true,p).on_click(cx.listener(|view,_,w,cx|view.run(w,cx))))).child(div().flex().gap_3().child(toggle("admin","Run as administrator",self.admin,p).on_click(cx.listener(|view,_,_,cx|{view.admin=!view.admin;cx.notify();}))).child(toggle("accelerate-winget","Accelerate Winget",self.accelerator,p).on_click(cx.listener(|view,_,_,cx|{view.accelerator=!view.accelerator;cx.notify();}))).child(toggle("accelerate-urls","Accelerate generic URLs",self.generic,p).on_click(cx.listener(|view,_,_,cx|{view.generic=!view.generic;cx.notify();})))).when(!input::value(&self.command,cx).is_empty() && !generic_urls(&input::value(&self.command,cx)).is_empty(),|s|s.child(text("A URL was detected. Enable Accelerate generic URLs to download it through RDM.",p)))).child(div().flex().flex_1().min_h_0().gap_3().child(panel(p).w(px(215.)).flex_shrink_0().p_2().id("command-history-scroll").overflow_y_scroll().child(history)).child(terminal)).into_any_element()
     }
 
     fn settings(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let weak = cx.weak_entity();
-        div().flex().flex_col().gap_4().flex_1().min_h_0().overflow_y_scroll().child(div().flex().items_center().justify_between().child(label("PREFERENCES",p)).child(button("save-settings","Save settings",true,p).on_click(cx.listener(|view,_,w,cx|view.save(w,cx))))).child(panel(p).p_4().flex().flex_col().gap_4().child(heading("Downloads",p)).child(setting_field("Download folder",field("folder",self.folder.clone(),p),p)).child(div().flex().gap_3().child(setting_field("Connections (1–64)",field("connections",self.connections.clone(),p),p)).child(setting_field("Global connections (1–64)",field("global-connections",self.global_connections.clone(),p),p)).child(setting_field("Concurrent downloads",field("concurrent",self.concurrent.clone(),p),p)).child(setting_field("Retries (0–10)",field("retries",self.retries.clone(),p),p))).child(setting_field("Global speed limit (bytes/s; blank = unlimited)",field("global-limit",self.global_limit.clone(),p),p)).child(setting_field("Proxy (HTTP, HTTPS or SOCKS5)",field("proxy",self.proxy.clone(),p),p))).child(panel(p).p_4().flex().flex_col().gap_3().child(heading("Application",p)).child(div().flex().gap_2().child(button("dark","Dark",theme==Theme::Dark,p).on_click(cx.listener(|view,_,_,cx|{view.theme=Theme::Dark;view.settings_dirty=true;cx.notify();}))).child(button("light","Light",theme==Theme::Light,p).on_click(cx.listener(|view,_,_,cx|{view.theme=Theme::Light;view.settings_dirty=true;cx.notify();})))).child(toggle("minimize-tray","Minimize to tray",self.minimize,p).on_click(cx.listener(|view,_,_,cx|{view.minimize=!view.minimize;view.settings_dirty=true;cx.notify();}))).child(toggle("startup","Start with Windows",self.startup,p).on_click(cx.listener(|view,_,_,cx|{view.startup=!view.startup;view.settings_dirty=true;cx.notify();}))).child(toggle("clipboard","Detect clipboard URLs",self.clipboard_detection,p).on_click(cx.listener(|view,_,_,cx|{view.clipboard_detection=!view.clipboard_detection;view.settings_dirty=true;cx.notify();}))).child(toggle("winget","Enable Winget acceleration by default",self.winget,p).on_click(cx.listener(|view,_,_,cx|{view.winget=!view.winget;view.settings_dirty=true;cx.notify();}))).child(setting_field("Local bridge port (restart after change)",field("port",self.port.clone(),p),p)).child(div().flex().gap_2().child(button("copy-token","Copy bridge token",false,p).on_click(cx.listener(|view,_,_,cx|{match view.engine.token(){Ok(token)=>{cx.write_to_clipboard(ClipboardItem::new_string(token));view.message("Bridge token copied. Paste it into the extension options.",false);},Err(e)=>view.message(format!("{e:#}"),true)}cx.notify();}))).child(button("open-data","Open data folder",false,p).on_click(move |_,_,cx|{let _=weak.update(cx,|view,cx|cx.open_with_system(view.engine.data_dir()));})))).when(self.settings_dirty,|s|s.child(text("You have unsaved changes.",p))).into_any_element()
+        div().flex().flex_col().gap_4().flex_1().min_h_0().id("settings-scroll").overflow_y_scroll().child(div().flex().items_center().justify_between().child(label("PREFERENCES",p)).child(button("save-settings","Save settings",true,p).on_click(cx.listener(|view,_,w,cx|view.save(w,cx))))).child(panel(p).p_4().flex().flex_col().gap_4().child(heading("Downloads",p)).child(setting_field("Download folder",field("folder",self.folder.clone(),p),p)).child(div().flex().gap_3().child(setting_field("Connections (1–64)",field("connections",self.connections.clone(),p),p)).child(setting_field("Global connections (1–64)",field("global-connections",self.global_connections.clone(),p),p)).child(setting_field("Concurrent downloads",field("concurrent",self.concurrent.clone(),p),p)).child(setting_field("Retries (0–10)",field("retries",self.retries.clone(),p),p))).child(setting_field("Global speed limit (bytes/s; blank = unlimited)",field("global-limit",self.global_limit.clone(),p),p)).child(setting_field("Proxy (HTTP, HTTPS or SOCKS5)",field("proxy",self.proxy.clone(),p),p))).child(panel(p).p_4().flex().flex_col().gap_3().child(heading("Application",p)).child(div().flex().gap_2().child(button("dark","Dark",theme==Theme::Dark,p).on_click(cx.listener(|view,_,_,cx|{view.theme=Theme::Dark;view.settings_dirty=true;cx.notify();}))).child(button("light","Light",theme==Theme::Light,p).on_click(cx.listener(|view,_,_,cx|{view.theme=Theme::Light;view.settings_dirty=true;cx.notify();})))).child(toggle("minimize-tray","Minimize to tray",self.minimize,p).on_click(cx.listener(|view,_,_,cx|{view.minimize=!view.minimize;view.settings_dirty=true;cx.notify();}))).child(toggle("startup","Start with Windows",self.startup,p).on_click(cx.listener(|view,_,_,cx|{view.startup=!view.startup;view.settings_dirty=true;cx.notify();}))).child(toggle("clipboard","Detect clipboard URLs",self.clipboard_detection,p).on_click(cx.listener(|view,_,_,cx|{view.clipboard_detection=!view.clipboard_detection;view.settings_dirty=true;cx.notify();}))).child(toggle("winget","Enable Winget acceleration by default",self.winget,p).on_click(cx.listener(|view,_,_,cx|{view.winget=!view.winget;view.settings_dirty=true;cx.notify();}))).child(setting_field("Local bridge port (restart after change)",field("port",self.port.clone(),p),p)).child(div().flex().gap_2().child(button("copy-token","Copy bridge token",false,p).on_click(cx.listener(|view,_,_,cx|{match view.engine.token(){Ok(token)=>{cx.write_to_clipboard(ClipboardItem::new_string(token));view.message("Bridge token copied. Paste it into the extension options.",false);},Err(e)=>view.message(format!("{e:#}"),true)}cx.notify();}))).child(button("open-data","Open data folder",false,p).on_click(move |_,_,cx|{let _=weak.update(cx,|view,cx|cx.open_with_system(view.engine.data_dir()));})))).when(self.settings_dirty,|s|s.child(text("You have unsaved changes.",p))).into_any_element()
     }
 
     fn footer(&self, p: Palette) -> Div {
@@ -1235,7 +1238,7 @@ fn nav_item(page: Page, active: bool, count: usize, p: Palette) -> Stateful<Div>
         .bg(if active {
             p.accent_soft
         } else {
-            rgba(0x00000000)
+            rgba(0x00000000).into()
         })
         .text_color(if active { p.accent } else { p.muted })
         .hover(|s| s.bg(p.hover))

@@ -10,7 +10,8 @@ mod ui;
 
 use anyhow::{Context, Result, bail};
 use gpui::{
-    App, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, point, px, size,
+    App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions,
+    point, px, size,
 };
 use rdm_engine::{Engine, data_dir};
 use rdm_runner::CommandRunner;
