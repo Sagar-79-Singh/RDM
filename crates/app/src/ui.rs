@@ -6,10 +6,9 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Div, Entity, ExternalPaths, Focusable, Hsla,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Stateful,
-    StatefulInteractiveElement, Styled, UniformListScrollHandle, WeakEntity, Window, div,
-    prelude::*, px, relative, rgba, uniform_list,
+    AnyElement, App, ClipboardItem, Context, Div, Entity, ExternalPaths, Hsla, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Render, Stateful, StatefulInteractiveElement, Styled,
+    UniformListScrollHandle, WeakEntity, Window, div, prelude::*, px, relative, rgba, uniform_list,
 };
 use rdm_engine::{
     Checksum, DownloadRecord, DownloadSpec, Engine, Settings, Status, Theme, format_bytes,

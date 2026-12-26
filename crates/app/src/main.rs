@@ -16,10 +16,7 @@ use rdm_engine::{Engine, data_dir};
 use rdm_runner::CommandRunner;
 use std::{
     env,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, atomic::AtomicBool},
 };
 
 fn main() {
