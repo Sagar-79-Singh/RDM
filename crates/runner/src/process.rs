@@ -212,15 +212,14 @@ async fn elevated(
         }
     })
     .await??;
-    let handle = HANDLE(handle as *mut _);
-    let pid = unsafe { GetProcessId(handle) };
+    let pid = unsafe { GetProcessId(HANDLE(handle as *mut _)) };
     let mut offset = 0usize;
     let mut pending = String::new();
     loop {
         if cancel.is_cancelled() {
             kill(Some(pid)).await;
             unsafe {
-                let _ = CloseHandle(handle);
+                let _ = CloseHandle(HANDLE(handle as *mut _));
             }
             let _ = std::fs::remove_file(&log);
             return Ok(-1);
@@ -236,15 +235,15 @@ async fn elevated(
                 output(OutputStream::Stdout, line);
             }
         }
-        let done = unsafe { WaitForSingleObject(handle, 0) } == WAIT_OBJECT_0;
+        let done = unsafe { WaitForSingleObject(HANDLE(handle as *mut _), 0) } == WAIT_OBJECT_0;
         if done {
             if !pending.is_empty() {
                 output(OutputStream::Stdout, pending.clone());
             }
             let mut code = 0u32;
             unsafe {
-                GetExitCodeProcess(handle, &mut code)?;
-                let _ = CloseHandle(handle);
+                GetExitCodeProcess(HANDLE(handle as *mut _), &mut code)?;
+                let _ = CloseHandle(HANDLE(handle as *mut _));
             }
             let _ = std::fs::remove_file(&log);
             return Ok(code as i32);

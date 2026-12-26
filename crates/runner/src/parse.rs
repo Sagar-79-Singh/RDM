@@ -214,12 +214,20 @@ pub fn choose_installer(output: &str) -> Option<Installer> {
 }
 
 fn choose_from(list: &[Installer]) -> Option<Installer> {
-    let arch = |i: &&Installer| i.architecture.as_deref().unwrap_or("");
     list.iter()
-        .find(|i| matches!(arch(i), "x64" | "x86_64" | "amd64"))
+        .find(|i| {
+            matches!(
+                i.architecture.as_deref().unwrap_or(""),
+                "x64" | "x86_64" | "amd64"
+            )
+        })
         .or_else(|| {
-            list.iter()
-                .find(|i| matches!(arch(i), "x86" | "i386" | "neutral" | ""))
+            list.iter().find(|i| {
+                matches!(
+                    i.architecture.as_deref().unwrap_or(""),
+                    "x86" | "i386" | "neutral" | ""
+                )
+            })
         })
         .cloned()
 }
