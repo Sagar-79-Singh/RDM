@@ -326,25 +326,28 @@ impl Rdm {
         if self.show.swap(false, Ordering::Relaxed) {
             platform::show(window);
         }
-        if let Some(rx) = &self.tray_rx {
-            while let Ok(event) = rx.try_recv() {
-                match event {
-                    TrayEvent::Open => platform::show(window),
-                    TrayEvent::Pause => {
-                        self.engine.pause_all();
-                        self.message("All downloads paused", false);
-                    }
-                    TrayEvent::Resume => {
-                        self.engine.resume_all();
-                        self.message("Downloads resumed", false);
-                    }
-                    TrayEvent::Quit => {
-                        platform::request_quit(&self.quit);
-                        cx.quit();
-                    }
+        let tray_events = self
+            .tray_rx
+            .as_ref()
+            .map(|rx| rx.try_iter().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for event in tray_events {
+            match event {
+                TrayEvent::Open => platform::show(window),
+                TrayEvent::Pause => {
+                    self.engine.pause_all();
+                    self.message("All downloads paused", false);
                 }
-                changed = true;
+                TrayEvent::Resume => {
+                    self.engine.resume_all();
+                    self.message("Downloads resumed", false);
+                }
+                TrayEvent::Quit => {
+                    platform::request_quit(&self.quit);
+                    cx.quit();
+                }
             }
+            changed = true;
         }
         if self.settings.clipboard_detection
             && window.is_window_active()
